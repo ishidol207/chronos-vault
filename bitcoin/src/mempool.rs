@@ -82,7 +82,12 @@ impl MempoolClient {
     pub fn utxos(&self, sender_address: &str) -> Result<Vec<Utxo>, MempoolError> {
         let address = parse_sender_address(sender_address)?;
         let url = format!("{API_BASE_URL}/address/{address}/utxo");
-        read_json(self.client.get(url), "UTXO")
+        read_json(
+            self.client
+                .get(url)
+                .header(reqwest::header::CACHE_CONTROL, "no-cache"),
+            "UTXO",
+        )
     }
 
     pub fn fetch_funding(

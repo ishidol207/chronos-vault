@@ -10,6 +10,8 @@ let stage = 'empty';
 let faceSession;
 let signingSession;
 let payment;
+let amountDraft;
+let recipientDraft = '';
 
 function btc(satoshis) {
   return `${(satoshis / 100_000_000).toFixed(8)} BTC`;
@@ -40,48 +42,75 @@ function showStep(index, title, message, buttons) {
     button.addEventListener('click', () => transition(next));
     controls.append(button);
   });
-  if (stage === 'empty' || stage === 'review') {
-    const label = document.createElement('label');
-    label.className = 'payment-picker';
-    label.textContent = payment ? '다른 거래 파일 선택' : '거래 파일 선택 (payment.json)';
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json,application/json';
-    input.addEventListener('change', () => void loadPayment(input, description, controls));
-    label.append(input);
-    controls.prepend(label);
-    if (payment) {
-      const selectedFile = document.createElement('p');
-      selectedFile.className = 'selected-payment';
-      selectedFile.textContent = `불러온 파일: ${payment.filename}`;
-      controls.prepend(selectedFile);
-      const challengeButton = document.createElement('button');
-      challengeButton.type = 'button';
-      challengeButton.className = 'secondary';
-      challengeButton.textContent = '인증 연결 확인';
-      challengeButton.addEventListener('click', async () => {
-        const packageJson = payment.packageJson;
-        challengeButton.disabled = true;
-        description.textContent = '인증 서버 연결을 확인하고 있습니다.';
-        try {
-          const response = await fetch('/api/vault/face/challenge', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ packageJson })
-          });
-          const result = await response.json();
-          if (!response.ok || !result.challengeNonce) {
-            throw new Error(result.error || '인증 번호를 받지 못했습니다.');
-          }
-          description.textContent = '인증 번호를 받았습니다. 얼굴 대조는 다음 연동 단계입니다.';
-        } catch (error) {
-          description.textContent = `인증 연결 실패: ${error.message}`;
-        } finally {
-          challengeButton.disabled = false;
+  if (stage === 'empty' && location.protocol !== 'file:') {
+    const form = document.getElementById('prepare-payment').content.firstElementChild.cloneNode(true);
+    const amount = form.elements.amountSat;
+    const recipient = form.elements.recipient;
+    recipient.value = recipientDraft;
+    let defaultAddress;
+    fetch('/api/testnet4/wallet-address', { cache: 'no-store', signal: AbortSignal.timeout(8000) })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        ({ address: defaultAddress } = await response.json());
+        recipient.placeholder = defaultAddress;
+      }).catch(() => { recipient.placeholder = '기본 지갑 주소를 불러오지 못했습니다'; });
+    if (amountDraft !== undefined) amount.value = amountDraft;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const sats = amount.valueAsNumber;
+      if (!Number.isSafeInteger(sats) || !form.reportValidity()) return;
+      amountDraft = String(sats);
+      recipientDraft = recipient.value.trim();
+      void preparePayment(sats, recipientDraft, defaultAddress, description, controls);
+    });
+    controls.prepend(form);
+  }
+  if (stage === 'review' && payment) {
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'secondary';
+    edit.textContent = '수령 주소·송금액 변경';
+    edit.addEventListener('click', () => transition('empty'));
+    controls.append(edit);
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'secondary';
+    download.textContent = 'payment.json 저장';
+    const unsigned = payment.packageJson;
+    download.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([unsigned], { type: 'application/json' }));
+      link.download = 'payment.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    controls.append(download);
+    const challengeButton = document.createElement('button');
+    challengeButton.type = 'button';
+    challengeButton.className = 'secondary';
+    challengeButton.textContent = '인증 연결 확인';
+    challengeButton.addEventListener('click', async () => {
+      const packageJson = payment.packageJson;
+      challengeButton.disabled = true;
+      description.textContent = '인증 서버 연결을 확인하고 있습니다.';
+      try {
+        const response = await fetch('/api/vault/face/challenge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ packageJson })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.challengeNonce) {
+          throw new Error(result.error || '인증 번호를 받지 못했습니다.');
         }
-      });
-      controls.append(challengeButton);
-    }
+        description.textContent = '서명 서버에 연결됐습니다. 얼굴 인증 시작을 눌러 주세요.';
+      } catch (error) {
+        description.textContent = `인증 연결 실패: ${error.message}`;
+      } finally {
+        challengeButton.disabled = false;
+      }
+    });
+    controls.append(challengeButton);
   }
   const stepHeading = step.querySelector('#step-heading');
   stepHeading.classList.toggle('result', index === 3);
@@ -113,12 +142,6 @@ function createBroadcastControls(status) {
   const controls = document.createElement('div');
   controls.className = 'broadcast-controls';
   const current = payment;
-  if (stage === 'real-signed' && ['payment.demo.json', 'payment.local-demo.json'].includes(current.filename)) {
-    const notice = document.createElement('p');
-    notice.textContent = '예시 거래입니다. 전송하려면 Testnet4 잔액으로 만든 거래 파일이 필요합니다.';
-    controls.append(notice);
-    return controls;
-  }
   const button = document.createElement('button');
   button.type = 'button';
   const sending = stage === 'real-signed';
@@ -130,14 +153,12 @@ function createBroadcastControls(status) {
     status.textContent = sending ? 'Testnet4에 거래를 전송 중입니다.' : '블록 확인 상태를 조회 중입니다.';
     try {
       const { broadcastTransaction, transactionConfirmed } = await import('./testnet.js');
-      if (sending) {
-        await broadcastTransaction(current.signed);
-        current.chainStage = 'real-pending';
-      } else {
-        current.chainStage = await transactionConfirmed(current.signed.txid) ? 'real-confirmed' : 'real-pending';
-      }
+      const confirmed = sending
+        ? await broadcastTransaction(current.signed)
+        : await transactionConfirmed(current.signed.txid);
+      current.chainStage = confirmed ? 'real-confirmed' : 'real-pending';
     } catch (error) {
-      status.textContent = `Testnet4 요청 실패: ${error.message} 거래번호로 탐색기에서 상태를 확인할 수 있습니다.`;
+      status.textContent = `Testnet4 요청 실패: ${error.message}`;
       return;
     } finally {
       current.broadcastBusy = false;
@@ -185,6 +206,12 @@ function createSigningForm(status) {
   button.textContent = 'U + S 공동 서명';
   button.type = 'submit';
   form.append(button);
+  if (typeof window.showDirectoryPicker === 'function' && typeof window.showOpenFilePicker === 'function') {
+    const publicKey = JSON.parse(payment.packageJson).public_key.toLowerCase();
+    void import('./signing-files.js').then(({ addSigningFileLoader }) => {
+      if (form.isConnected) return addSigningFileLoader(form, inputs, publicKey);
+    }).catch(() => {}); // Manual selection remains available.
+  }
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (signingSession || inputs.some(input => !input.files[0])) return;
@@ -199,6 +226,8 @@ function createSigningForm(status) {
     signingSession = controller;
     delete current.ticket;
     for (const input of inputs) input.disabled = true;
+    const loader = form.querySelector('fieldset');
+    if (loader) loader.disabled = true;
     button.disabled = true;
     status.textContent = '사용자 기기와 서버가 공동 서명하고 있습니다.';
     try {
@@ -227,15 +256,17 @@ function createSigningForm(status) {
 }
 
 const steps = {
-  empty: [0, '거래 선택', '거래 파일을 선택하거나 예시 거래를 불러오세요.', [['예시 거래 불러오기', 'review', true]]],
+  empty: location.protocol === 'file:'
+    ? [0, '모의 송금', '실제 테스트 송금은 로컬 서버에서 진행하세요.', [['모의 거래 보기', 'review', true]]]
+    : [0, '송금 정보 입력', '수령 주소를 비워 두면 현재 테스트 지갑으로 보냅니다. 수수료는 현재 Testnet4 권장값으로 계산합니다.', []],
   review: [0, '송금 정보 확인', '수령 주소, 송금액, 수수료가 맞으면 얼굴 인증을 시작하세요.', [['얼굴 인증 시작', 'camera'], ['테스트 소유자 얼굴 등록', 'enroll', true], ['모의 흐름 보기', 'auth', true]]],
   camera: [1, '카메라로 얼굴 확인', '카메라를 준비하고 있습니다.', [['취소', 'review', true]]],
-  enroll: [1, '테스트 소유자 얼굴 등록', '얼굴 특징을 로컬 서버 메모리에만 등록합니다. 카메라를 준비하고 있습니다.', [['취소', 'review', true]]],
-  enrolled: [1, '테스트 얼굴 등록 완료', '등록 정보는 로컬 개발 서버를 종료하면 지워집니다.', [['거래 확인으로 돌아가기', 'review']]],
+  enroll: [1, '테스트 소유자 얼굴 등록', '이 지갑의 얼굴 특징을 테스트 서버에 암호화해 저장합니다. 카메라를 준비하고 있습니다.', [['취소', 'review', true]]],
+  enrolled: [1, '테스트 얼굴 등록 완료', '이제 서버를 다시 시작해도 이 지갑에서 바로 얼굴 인증을 할 수 있습니다.', [['거래 확인으로 돌아가기', 'review']]],
   ticket: [2, '본인 확인 및 티켓 수신 완료', '사용자 기기(U)의 파일 세 개를 선택하세요. 파일은 브라우저에서 열립니다.', [['거래 확인으로 돌아가기', 'review', true]]],
-  'real-signed': [2, '공동 서명 검증 완료', '거래에 서명했습니다. 이 거래는 블록체인에 전송되지 않았습니다.', [['거래 확인으로 돌아가기', 'review', true]]],
-  'real-pending': [3, 'Testnet4 전송 접수', '블록 확인을 기다리는 중입니다.', [['새 거래 선택', 'empty', true]]],
-  'real-confirmed': [3, 'Testnet4 블록 확인 완료', '거래가 블록에 포함되었습니다.', [['새 거래 선택', 'empty', true]]],
+  'real-signed': [2, '공동 서명 검증 완료', '서명한 거래를 Testnet4에 전송할 수 있습니다.', [['새 거래 만들기', 'empty', true], ['거래 확인으로 돌아가기', 'review', true]]],
+  'real-pending': [3, 'Testnet4 전송 접수', '블록 확인을 기다리는 중입니다.', [['새 거래 만들기', 'empty', true]]],
+  'real-confirmed': [3, 'Testnet4 블록 확인 완료', '거래가 블록에 포함되었습니다.', [['새 거래 만들기', 'empty', true]]],
   captured: [1, '라이브니스 검사 완료', '브라우저에서 얼굴을 캡처했습니다. 본인 확인과 공동 서명에는 서버 연동이 필요합니다.', [['거래 확인으로 돌아가기', 'review', true]]],
   auth: [1, '모의 얼굴 인증', '모의 인증 결과를 선택해 다음 단계를 확인하세요.', [['모의 인증 성공', 'signing'], ['모의 인증 실패', 'failed', true]]],
   failed: [1, '얼굴 인증 실패', '공동 서명을 진행하려면 다시 인증해 주세요.', [['다시 인증하기', 'auth']]],
@@ -249,7 +280,10 @@ const history = [];
 function transition(next) {
   faceSession?.abort();
   signingSession?.abort();
-  if (next === 'empty') payment = undefined;
+  if (next === 'empty') {
+    if (stage !== 'review') recipientDraft = '';
+    payment = undefined;
+  }
   stage = next;
   if (next === 'pending') history.unshift({ txid: `DEMO-TX-${String(history.length + 1).padStart(3, '0')}`, confirmed: false });
   if (next === 'confirmed') history[0].confirmed = true;
@@ -257,19 +291,21 @@ function transition(next) {
   if (next === 'camera' || next === 'enroll') void startFaceCapture(next);
 }
 
-async function loadPayment(input, status, controls) {
-  const file = input.files[0];
-  if (!file) return;
-  if (location.protocol === 'file:') {
-    status.textContent = '거래 파일을 검토하려면 로컬 개발 서버에서 열어 주세요.';
-    input.value = '';
-    return;
-  }
-  const inputs = [...controls.querySelectorAll('button, input')];
-  inputs.forEach(control => { control.disabled = true; });
-  status.textContent = '거래 파일을 검토하고 있습니다.';
+async function preparePayment(amountSat, recipient, defaultAddress, status, controls) {
+  if (controls.inert) return;
+  controls.inert = true;
+  status.textContent = 'Testnet4 잔액과 수수료를 조회하고 있습니다.';
   try {
-    const packageJson = await file.text();
+    const params = new URLSearchParams({ amountSat });
+    if (recipient) params.set('recipient', recipient);
+    const response = await fetch(`/api/testnet4/prepare?${params}`, {
+      cache: 'no-store', signal: AbortSignal.timeout(70000)
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(detail.error || `HTTP ${response.status}`);
+    }
+    const packageJson = await response.text();
     const signerUrl = '/browser-signer/signer.js';
     const { reviewPayment } = await import(/* @vite-ignore */ signerUrl);
     const review = await reviewPayment(packageJson);
@@ -278,19 +314,24 @@ async function loadPayment(input, status, controls) {
         !signers.includes(1) || !signers.includes(2)) {
       throw new Error('일반 송금은 U(1)와 S(2)의 거래 파일이 필요합니다.');
     }
-    if (!input.isConnected) return;
-    payment = { packageJson, review, filename: file.name };
+    if (!recipient && defaultAddress && defaultAddress !== review.sender_address) {
+      throw new Error('기본 지갑 주소가 바뀌었습니다. 주소를 확인하고 다시 시도하세요.');
+    }
+    if (review.sent_sat !== amountSat || review.recipient_address !== (recipient || review.sender_address)) {
+      throw new Error('생성된 거래가 요청한 송금액 또는 수신 주소와 다릅니다.');
+    }
+    if (!controls.isConnected) return;
+    payment = { packageJson, review };
     transition('review');
   } catch (error) {
-    if (!input.isConnected) return;
+    if (!controls.isConnected) return;
     payment = undefined;
     stage = 'empty';
     renderSend().focus();
     app.querySelector('#step-heading [role="status"]').textContent =
-      `거래 파일을 열 수 없습니다. (${error.message})`;
+      `거래를 만들 수 없습니다. ${error.message}`;
   } finally {
-    inputs.forEach(control => { control.disabled = false; });
-    input.value = '';
+    controls.inert = false;
   }
 }
 
@@ -340,7 +381,9 @@ function renderSend() {
   app.querySelector('#amount').textContent = selected ? btc(amount) : '—';
   app.querySelector('#fee').textContent = selected ? btc(fee) : '—';
   app.querySelector('#total').textContent = selected ? btc(amount + fee) : '—';
-  app.querySelector('.badge').textContent = payment ? '거래 검토' : '모의 데이터';
+  const badge = app.querySelector('.badge');
+  badge.hidden = !selected;
+  badge.textContent = payment ? '거래 검토' : '모의 데이터';
   const [index, title, message, buttons] = steps[stage];
   const detail = message.includes(sample.txid) ? message.replace(sample.txid, history[0].txid) : message;
   return showStep(index, title, detail, buttons);

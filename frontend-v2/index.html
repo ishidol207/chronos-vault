@@ -47,6 +47,17 @@
         </div>
       </section>
   </template>
+  <template id="prepare-payment">
+    <form class="prepare-payment">
+      <label class="recipient-field">수령 주소 (선택)
+        <input name="recipient" type="text" maxlength="90" placeholder="기본 주소 불러오는 중…" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </label>
+      <label>송금액 (sat)
+        <input name="amountSat" type="number" inputmode="numeric" min="1" max="2100000000000000" step="1" value="1000" placeholder="예: 1000" required>
+      </label>
+      <button type="submit">미서명 거래 만들기</button>
+    </form>
+  </template>
   <template id="history">
     <section class="panel history">
       <h2>테스트 송금 내역</h2>

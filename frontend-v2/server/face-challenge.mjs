@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { loadEnrollment, saveEnrollment } from './face-enrollments.mjs';
 import {
   authorizeFaceAndIssueTicket,
   createChallengeStore,
@@ -23,11 +25,11 @@ export function createFaceChallengeMiddleware({
   signerUrl = process.env.CHRONOS_SIGNER_URL || 'http://127.0.0.1:8787',
   fetchImpl = fetch,
   walletKeyFile = process.env.CHRONOS_TEST_WALLET_PUBLIC_KEY_PATH || localWallet,
+  enrollmentDir = process.env.CHRONOS_FACE_ENROLLMENT_DIR || join(homedir(), '.chronos-vault', 'face-enrollments'),
   privateKeyPath = process.env.CHRONOS_AUTH_PRIVATE_KEY_PATH ||
     (process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'chronos-vault-test-auth.pem'))
 } = {}) {
   const challenges = createChallengeStore({ ttlSeconds: 120 });
-  let enrollment;
   const signerFetch = (url, options) =>
     fetchImpl(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(3000) });
 
@@ -92,15 +94,27 @@ export function createFaceChallengeMiddleware({
         return reply(response, 403, { error: '로컬 테스트 지갑의 소유자 인증만 지원합니다.' });
       }
       if (action === 'enroll') {
-        if (enrollment) return reply(response, 409, { error: '이미 등록되었습니다. 등록을 초기화하려면 웹 개발 서버를 다시 시작하세요.' });
+        let embedding;
         try {
-          enrollment = { vaultId, embedding: parsePgVector(payload.embedding) };
+          embedding = parsePgVector(payload.embedding);
         } catch {
           return reply(response, 400, { error: '얼굴 등록 데이터를 읽을 수 없습니다.' });
         }
+        try {
+          const saved = await saveEnrollment(enrollmentDir, vaultId, embedding);
+          if (!saved) return reply(response, 409, { error: '이 지갑에는 이미 얼굴이 등록되어 있습니다. 거래 확인 화면에서 얼굴 인증을 시작하세요.' });
+        } catch {
+          return reply(response, 503, { error: '얼굴 등록 정보를 저장할 수 없습니다. 로컬 저장 폴더와 접근 권한을 확인하세요.' });
+        }
         return reply(response, 200, { enrolled: true });
       }
-      if (enrollment?.vaultId !== vaultId) {
+      let storedEmbedding;
+      try {
+        storedEmbedding = await loadEnrollment(enrollmentDir, vaultId);
+      } catch {
+        return reply(response, 503, { error: '저장된 얼굴 등록 정보를 읽을 수 없습니다. 로컬 저장 폴더와 암호화 키를 확인하세요.' });
+      }
+      if (!storedEmbedding) {
         return reply(response, 409, { error: '먼저 테스트 지갑 소유자 얼굴을 등록하세요.' });
       }
       if (payload.purpose !== 'normal_sign' || payload.publicKey !== vaultId ||
@@ -123,7 +137,7 @@ export function createFaceChallengeMiddleware({
               return record;
             }
           },
-          storedEmbedding: enrollment.embedding, fetchImpl: signerFetch
+          storedEmbedding, fetchImpl: signerFetch
         });
         return reply(response, result.verified ? 200 : 403, result.verified ? result : {
           error: '등록된 얼굴과 일치하지 않습니다. 다시 시도해 주세요.'

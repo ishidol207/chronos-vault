@@ -63,11 +63,17 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-
 .result { text-align: center; padding: 14px 0 4px; }
 .result-amount { display: block; margin-bottom: 8px; color: var(--blue); }
 .controls { display: grid; gap: 8px; margin-top: 20px; }
-.payment-picker { position: relative; display: block; padding: 11px 14px; border: 1px solid #aebed1; border-radius: 9px; color: var(--blue); text-align: center; font-weight: 700; cursor: pointer; }
-.payment-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
-.payment-picker:focus-within { outline: 3px solid #3b85f3; outline-offset: 3px; }
-.selected-payment { overflow-wrap: anywhere; font-size: .9rem; }
 .signing-files { display: grid; gap: 12px; }
+.prepare-payment { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.prepare-payment label { display: grid; gap: 5px; font-weight: 700; }
+.prepare-payment .recipient-field { grid-column: 1 / -1; min-width: 0; }
+.prepare-payment input[name="recipient"] { font-family: ui-monospace, monospace; font-size: .875rem; font-weight: 400; }
+.prepare-payment input { min-width: 0; padding: 11px; border: 1px solid #aebed1; border-radius: 9px; font: inherit; }
+.file-links { display: grid; gap: 8px; min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 9px; padding: 12px; }
+.file-links summary { cursor: pointer; color: var(--blue); }
+.file-links details button { margin-top: 6px; width: 100%; }
+.file-links p { font-size: .9rem; }
+.file-links p:empty { display: none; }
 .signing-files label { display: grid; gap: 5px; font-weight: 700; }
 .signing-files input { width: 100%; font: inherit; font-size: .875rem; font-weight: 400; }
 .signed-txid { display: block; margin-top: 10px; }

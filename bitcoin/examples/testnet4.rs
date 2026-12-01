@@ -11,7 +11,7 @@ mod cli {
         hashes::{Hash, sha256},
     };
     use chronos_vault::mempool::MempoolClient;
-    use chronos_vault::parse_master_key;
+    use chronos_vault::{parse_master_key, parse_recipient_address};
     use chronos_vault::{
         NETWORK, PartyResponse, SendAmount, SignRequest, SignerIdentity, SigningPackage,
         VaultError, combine, sign_share,
@@ -186,6 +186,7 @@ mod cli {
             } => {
                 let public_key = parse_master_key(&public_key)?;
                 let sender_address = Address::p2wpkh(&public_key, NETWORK).to_string();
+                parse_recipient_address(&recipient)?;
                 let client = MempoolClient::new()?;
                 let utxos = client.utxos(&sender_address)?;
                 let rate = match fee_rate_sat_vb {

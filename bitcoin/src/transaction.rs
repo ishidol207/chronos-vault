@@ -105,14 +105,7 @@ pub(crate) fn prepare(
     request: &SignRequest,
 ) -> Result<Prepared, VaultError> {
     let sender = parse_sender_address(&request.sender_address)?;
-    let recipient = request
-        .recipient_address
-        .parse::<Address<_>>()
-        .and_then(|address| address.require_network(NETWORK))
-        .map_err(|_| VaultError::InvalidRecipientAddress)?;
-    if recipient.address_type().is_none() {
-        return Err(VaultError::InvalidRecipientAddress);
-    }
+    let recipient = parse_recipient_address(&request.recipient_address)?;
 
     let mut coins: Vec<&Utxo> = request.utxos.iter().collect();
     let total_sat = validate_request(&coins, request.fee_rate_sat_vb)?;
@@ -161,6 +154,17 @@ pub(crate) fn prepare(
         change_sat: plan.change_sat,
         fee_sat: plan.fee_sat,
     })
+}
+
+pub fn parse_recipient_address(address: &str) -> Result<Address, VaultError> {
+    let checked = address
+        .parse::<Address<_>>()
+        .and_then(|address| address.require_network(NETWORK))
+        .map_err(|_| VaultError::InvalidRecipientAddress)?;
+    if checked.address_type().is_none() {
+        return Err(VaultError::InvalidRecipientAddress);
+    }
+    Ok(checked)
 }
 
 pub(crate) fn parse_sender_address(address: &str) -> Result<Address, VaultError> {

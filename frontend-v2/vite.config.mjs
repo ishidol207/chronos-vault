@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import demoConfig from '../biometrics/demo/vite.config.ts';
 import { createFaceChallengeMiddleware } from './server/face-challenge.mjs';
+import { preparePayment } from './server/prepare-payment.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const signerRoot = new URL('../bitcoin/browser/', import.meta.url);
@@ -39,6 +40,7 @@ export default {
       name: 'chronos-face-challenge',
       configureServer(server) {
         server.middlewares.use(createFaceChallengeMiddleware());
+        server.middlewares.use(preparePayment);
       }
     }
   ],
@@ -49,7 +51,7 @@ export default {
     strictPort: true,
     proxy: {
       '^/v1/signing/steps$': process.env.CHRONOS_SIGNER_URL || 'http://127.0.0.1:8787',
-      '^/api/testnet4/tx(?:/[a-fA-F0-9]{64}/status)?$': {
+      '^/api/testnet4/tx(?:/[a-fA-F0-9]{64}(?:/status)?)?$': {
         target: 'https://mempool.space',
         changeOrigin: true,
         rewrite: path => path.replace('/api/testnet4/', '/testnet4/api/')

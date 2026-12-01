@@ -18,7 +18,7 @@ pub use signing::{
     PartyResponse, PaymentReview, SignerIdentity, SigningPackage, combine, sign_share,
 };
 pub use threshold_ecdsa_online::PresignRecord;
-pub use transaction::{SendAmount, SignRequest, SignedTransaction, Utxo};
+pub use transaction::{SendAmount, SignRequest, SignedTransaction, Utxo, parse_recipient_address};
 
 pub const NETWORK: bitcoin::Network = bitcoin::Network::Testnet4;
 
