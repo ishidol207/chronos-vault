@@ -12,7 +12,7 @@
       <a class="brand" href="#wallet"><span aria-hidden="true">◈</span> Chronos Vault</a>
       <span class="network">Bitcoin Testnet4</span>
     </header>
-    <main id="app"></main>
+    <main id="app"><p id="startup" role="status">지갑을 여는 중입니다.</p></main>
     <nav aria-label="지갑 메뉴">
       <a href="#history" data-page="history">거래 내역</a>
       <a href="#wallet" data-page="wallet">지갑</a>
@@ -22,10 +22,37 @@
   <template id="wallet">
     <section class="panel balance">
       <div class="asset"><span aria-hidden="true">₿</span><h2>Bitcoin</h2></div>
-      <p>사용 가능 잔액</p>
-      <strong>0.02500000 <small>BTC</small></strong>
+      <strong aria-label="사용 가능 잔액" id="balance" aria-live="polite">조회 중…</strong>
+      <div id="deposit" hidden>
+        <p>내 입금 주소</p>
+        <code id="deposit-address"></code>
+        <div class="deposit-actions">
+          <button type="button" class="secondary" id="copy-address">주소 복사</button>
+          <button type="button" class="secondary" id="toggle-qr" aria-controls="deposit-qr" aria-expanded="false">입금 QR 보기</button>
+        </div>
+        <img id="deposit-qr" alt="현재 지갑의 Bitcoin Testnet4 입금 주소 QR 코드" hidden>
+      </div>
+      <p id="wallet-status" role="status"></p>
+      <button type="button" id="refresh-wallet" class="secondary">잔액 새로고침</button>
       <a class="primary" href="#send">보내기</a>
     </section>
+    <section class="panel" id="wallet-manager">
+      <h2>지갑 관리</h2>
+      <label id="wallet-selector" hidden>사용할 지갑 <select id="wallet-list"></select></label>
+      <button type="button" class="secondary" id="create-wallet">새 지갑 만들기</button>
+      <p id="create-status" role="status"></p>
+    </section>
+    <details class="panel signing-settings" id="wallet-files">
+      <summary>서명키 불러오기</summary>
+      <div id="linked-parties"></div>
+      <a href="#send" class="close-result">송금으로 이동</a>
+    </details>
+  </template>
+  <template id="folder-links">
+    <button type="button" class="secondary">키 불러오기</button>
+    <input type="file" webkitdirectory multiple hidden>
+    <p data-summary></p>
+    <p role="status"></p>
   </template>
   <template id="send">
       <section class="workflow">
@@ -37,10 +64,11 @@
           <section class="panel summary" hidden>
             <h2>거래 정보</h2>
             <dl>
-              <div><dt>송금액</dt><dd id="amount">—</dd></div>
-              <div><dt>수령 주소</dt><dd><code id="recipient">—</code></dd></div>
-              <div><dt>네트워크 수수료</dt><dd id="fee">—</dd></div>
-              <div class="total"><dt>총 차감액</dt><dd id="total">—</dd></div>
+              <div><dt>서명 조합</dt><dd id="pair-summary"></dd></div>
+              <div><dt>송금액</dt><dd id="amount"></dd></div>
+              <div><dt>수령 주소</dt><dd><code id="recipient"></code></dd></div>
+              <div><dt>네트워크 수수료</dt><dd id="fee"></dd></div>
+              <div class="total"><dt>총 차감액</dt><dd id="total"></dd></div>
             </dl>
           </section>
           <div id="step-controls"></div>
@@ -49,26 +77,46 @@
   </template>
   <template id="prepare-payment">
     <form class="prepare-payment">
-      <label class="recipient-field">수령 주소 (선택)
-        <input name="recipient" type="text" maxlength="90" placeholder="기본 주소 불러오는 중…" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <fieldset class="party-picker">
+        <legend>서명 참여자 2명 선택</legend>
+        <div class="party-options">
+          <label><input type="checkbox" name="party" value="1"><span><b>U</b>사용자 기기</span></label>
+          <label><input type="checkbox" name="party" value="3"><span><b>R</b>복구 백업</span></label>
+          <label><input type="checkbox" name="party" value="2"><span><b>S</b>인증 서버</span></label>
+        </div>
+        <p id="pair-status" role="status"></p>
+        <a href="#wallet-files" class="settings-link">서명키 불러오기</a>
+      </fieldset>
+      <label class="recipient-field">수령 주소
+        <input name="recipient" type="text" maxlength="90" required pattern=".*\S.*" autocomplete="off" autocapitalize="none" spellcheck="false">
       </label>
       <label>송금액 (sat)
-        <input name="amountSat" type="number" inputmode="numeric" min="1" max="2100000000000000" step="1" value="1000" placeholder="예: 1000" required>
+        <input name="amountSat" type="number" inputmode="numeric" min="1" max="2100000000000000" step="1" value="1000" required>
       </label>
       <button type="submit">미서명 거래 만들기</button>
     </form>
   </template>
   <template id="history">
     <section class="panel history">
-      <h2>테스트 송금 내역</h2>
-      <div id="history-list"></div>
+      <h2>최근 거래</h2>
+      <button type="button" class="secondary" id="refresh-history">내역 새로고침</button>
+      <div id="history-list" aria-live="polite"></div>
     </section>
   </template>
   <script>
-    const entry = document.createElement('script');
-    entry.type = location.protocol === 'file:' ? 'text/javascript' : 'module';
-    entry.src = './app.js';
-    document.body.append(entry);
+    if (location.protocol === 'file:') {
+      document.querySelector('#startup').textContent = '지갑을 사용하려면 로컬 서버를 실행한 뒤 아래 주소를 여세요.';
+      const link = document.createElement('a');
+      link.href = 'http://127.0.0.1:5181/';
+      link.className = 'primary';
+      link.textContent = '로컬 지갑 열기';
+      document.querySelector('#app').append(link);
+    } else {
+      const entry = document.createElement('script');
+      entry.type = 'module';
+      entry.src = './app.js';
+      document.body.append(entry);
+    }
   </script>
 </body>
 </html>

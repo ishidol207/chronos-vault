@@ -1,3 +1,4 @@
+import { pairFor } from '../signing-pairs.mjs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,7 @@ function reply(response, status, body) {
 export function createFaceChallengeMiddleware({
   signerUrl = process.env.CHRONOS_SIGNER_URL || 'http://127.0.0.1:8787',
   fetchImpl = fetch,
+  allowedOrigins = ['http://127.0.0.1:5181', 'http://localhost:5181'],
   walletKeyFile = process.env.CHRONOS_TEST_WALLET_PUBLIC_KEY_PATH || localWallet,
   enrollmentDir = process.env.CHRONOS_FACE_ENROLLMENT_DIR || join(homedir(), '.chronos-vault', 'face-enrollments'),
   privateKeyPath = process.env.CHRONOS_AUTH_PRIVATE_KEY_PATH ||
@@ -43,7 +45,7 @@ export function createFaceChallengeMiddleware({
     if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
       return reply(response, 415, { error: 'JSON 요청이 필요합니다.' });
     }
-    if (action !== 'challenge' && !['http://127.0.0.1:5181', 'http://localhost:5181'].includes(request.headers.origin)) {
+    if (action !== 'challenge' && !allowedOrigins.includes(request.headers.origin)) {
       return reply(response, 403, { error: '로컬 테스트 화면에서만 사용할 수 있습니다.' });
     }
 
@@ -66,10 +68,9 @@ export function createFaceChallengeMiddleware({
     }
 
     const { public_key: key, signers } = payment ?? {};
-    if (typeof key !== 'string' || !/^(02|03)[a-f0-9]{64}$/i.test(key) ||
-        !Array.isArray(signers) || signers.length !== 2 ||
-        !signers.includes(1) || !signers.includes(2)) {
-      return reply(response, 400, { error: 'U+S 일반 송금 거래 파일이 필요합니다.' });
+    const purpose = pairFor(signers)?.purpose;
+    if (typeof key !== 'string' || !/^(02|03)[a-f0-9]{64}$/i.test(key) || !purpose) {
+      return reply(response, 400, { error: 'U+S 일반 송금 또는 S+R 복구 거래가 필요합니다.' });
     }
 
     let context;
@@ -117,9 +118,9 @@ export function createFaceChallengeMiddleware({
       if (!storedEmbedding) {
         return reply(response, 409, { error: '먼저 테스트 지갑 소유자 얼굴을 등록하세요.' });
       }
-      if (payload.purpose !== 'normal_sign' || payload.publicKey !== vaultId ||
+      if (payload.purpose !== purpose || payload.publicKey !== vaultId ||
           typeof payload.signingPackageHash !== 'string') {
-        return reply(response, 400, { error: '일반 송금 인증 데이터가 올바르지 않습니다.' });
+        return reply(response, 400, { error: '거래 목적 또는 인증 데이터가 올바르지 않습니다.' });
       }
       let privateKey;
       try {
@@ -155,7 +156,7 @@ export function createFaceChallengeMiddleware({
       ...context,
       vaultId,
       packageJson,
-      purpose: 'normal_sign',
+      purpose,
       role: 'owner'
     });
     return reply(response, 200, challenge);

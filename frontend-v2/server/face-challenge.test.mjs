@@ -34,12 +34,14 @@ test('wallet enrollment survives an auth server restart and rejects replacement'
   owner[0] = 1;
   other[1] = 1;
   const registration = { vaultId, role: 'owner', embedding: owner };
+  const approvals = [];
   function server(instance) {
     return createFaceChallengeMiddleware({
       walletKeyFile, privateKeyPath, enrollmentDir,
-      async fetchImpl(url) {
+      async fetchImpl(url, options) {
         if (url.endsWith('/context')) return Response.json({ instance_id: instance, public_key: vaultId });
         assert.ok(url.endsWith('/sessions'));
+        approvals.push(JSON.parse(JSON.parse(options.body).authorization));
         return Response.json({ ticket: 'test-ticket', expires_in_seconds: 60 });
       }
     });
@@ -56,11 +58,11 @@ test('wallet enrollment survives an auth server restart and rejects replacement'
   await writeFile(privateKeyPath, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
   const duplicate = await post(restarted, 'enroll', packageJson, { ...registration, embedding: other });
   assert.equal(duplicate.status, 409);
-  async function verify(embedding) {
-    const challenge = await post(restarted, 'challenge', packageJson);
+  async function verify(embedding, raw = packageJson, purpose = 'normal_sign') {
+    const challenge = await post(restarted, 'challenge', raw);
     assert.equal(challenge.status, 200);
-    return post(restarted, 'verify', packageJson, {
-      ...registration, embedding, purpose: 'normal_sign', publicKey: vaultId,
+    return post(restarted, 'verify', raw, {
+      ...registration, embedding, purpose, publicKey: vaultId,
       signingPackageHash: challenge.body.packageSha256, challengeNonce: challenge.body.challengeNonce
     });
   }
@@ -68,6 +70,16 @@ test('wallet enrollment survives an auth server restart and rejects replacement'
   const verified = await verify(owner);
   assert.equal(verified.status, 200);
   assert.equal(verified.body.ticket, 'test-ticket');
+
+  const recovery = JSON.stringify({ public_key: vaultId, signers: [3, 2] });
+  assert.equal((await verify(owner, recovery, 'normal_sign')).status, 400);
+  assert.equal((await verify(other, recovery, 'recovery')).status, 403);
+  assert.equal((await verify(owner, recovery, 'recovery')).body.ticket, 'test-ticket');
+  assert.deepEqual(approvals.map(a => [a.purpose, a.role]), [['normal_sign', 'owner'], ['recovery', 'owner']]);
+  for (const signers of [[1, 3], [2, 2], [1, 2, 3]]) {
+    const raw = JSON.stringify({ public_key: vaultId, signers });
+    assert.equal((await post(restarted, 'challenge', raw)).status, 400);
+  }
 
   const recordPath = join(enrollmentDir, vaultId + '.face');
   const record = await readFile(recordPath);

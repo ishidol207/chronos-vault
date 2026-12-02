@@ -1,3 +1,4 @@
+import { pairFor } from './signing-pairs.mjs';
 import {
   BiometricsEngine, buildEnrollPayload, buildVerifyPayload, hashSigningPackage,
   openCamera, stopCamera, wipe
@@ -52,7 +53,9 @@ export async function captureFace(video, signal, onProgress, { action, packageJs
         const payload = buildEnrollPayload(vaultId, 'owner', capture, { publicKey });
         return await postFace('enroll', { packageJson, payload }, signal);
       }
-      const payload = buildVerifyPayload(vaultId, 'owner', 'normal_sign', capture, {
+      const purpose = pairFor(signers)?.purpose;
+      if (!purpose) throw new Error('얼굴 인증 대상 거래가 아닙니다.');
+      const payload = buildVerifyPayload(vaultId, 'owner', purpose, capture, {
         publicKey, challengeNonce: challenge.challengeNonce, signers, signingPackageHash: await hashSigningPackage(packageJson)
       });
       return await postFace('verify', { packageJson, payload }, signal);

@@ -12,10 +12,18 @@ wallet="$repo/bitcoin/party-demo"
 export CHRONOS_PARTY_2_KEY_DIR="$repo/bitcoin/party-keys"
 export CHRONOS_TEST_WALLET_PUBLIC_KEY_PATH="$wallet/public-key.json"
 export CHRONOS_SIGNER_URL=http://127.0.0.1:8787
-for file in "$CHRONOS_TEST_WALLET_PUBLIC_KEY_PATH" "$wallet/party-2/secrets.cvparty"; do
-  [[ -r "$file" ]] || { echo "테스트 지갑 파일을 찾지 못했습니다: $file" >&2; exit 1; }
-done
-for port in 8787 5181; do
+ports=(5181)
+legacy_signer=false
+case "${1:-}" in
+  --without-signer) ;;
+  '')
+    if [[ -r "$wallet/public-key.json" && -r "$wallet/party-2/secrets.cvparty" ]]; then
+      legacy_signer=true
+      ports+=(8787)
+    fi ;;
+  *) echo '사용법: start-mvp-macos.sh [--without-signer]' >&2; exit 1 ;;
+esac
+for port in "${ports[@]}"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
     echo "포트 $port 에 이미 서버가 실행 중입니다. 기존 서버의 터미널을 확인하세요." >&2
     exit 1
@@ -25,8 +33,26 @@ done
 if ! npm --prefix biometrics ls --depth=0 >/dev/null 2>&1; then
   npm --prefix biometrics ci
 fi
+if ! npm --prefix frontend-v2 ls --depth=0 >/dev/null 2>&1; then
+  npm --prefix frontend-v2 ci
+fi
+start_web() {
+  node biometrics/node_modules/vite/bin/vite.js --config frontend-v2/vite.config.mjs \
+    --configLoader native --host 127.0.0.1 --port 5181 --strictPort
+}
+if [[ ${1:-} == --without-signer ]]; then
+  (cd bitcoin && cargo build --release --locked --features threshold-runner --example threshold-runner --example testnet4)
+  start_web
+  exit 0
+fi
+
 npm --prefix biometrics run fetch-models
 (cd bitcoin && cargo build --release --locked --features threshold-runner --example threshold-runner --example testnet4)
+
+if [[ $legacy_signer == false ]]; then
+  start_web
+  exit 0
+fi
 
 # The auth service and signer share a fresh verifier identity for this run.
 umask 077
@@ -60,8 +86,7 @@ for ((attempt=0; attempt<100; attempt++)); do
   kill -0 "$signer_pid" 2>/dev/null || { wait "$signer_pid"; exit 1; }
   if [[ $(curl -fsS --max-time 1 "$CHRONOS_SIGNER_URL/health" 2>/dev/null) == ok ]]; then
     echo '서명 서버 준비 완료. 아래 Vite 시작 메시지가 뜨면 http://127.0.0.1:5181/#send 를 여세요.'
-    node biometrics/node_modules/vite/bin/vite.js --config frontend-v2/vite.config.mjs \
-      --configLoader native --host 127.0.0.1 --port 5181 --strictPort
+    start_web
     exit 0
   fi
   sleep 0.2

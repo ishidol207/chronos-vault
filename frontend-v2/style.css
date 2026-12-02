@@ -38,7 +38,6 @@ p { line-height: 1.65; color: var(--muted); }
 .network { color: var(--muted); font-size: .875rem; }
 main { min-width: 0; padding: 25px clamp(16px, 5vw, 32px) 36px; }
 .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
-.badge { border-radius: 999px; padding: 5px 10px; color: #344c70; background: #edf2fb; font-size: .82rem; font-weight: 700; }
 .panel { border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
 .balance { display: grid; gap: 12px; background: #f5f8ff; }
 .asset { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
@@ -50,7 +49,7 @@ nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border-top
 nav a { padding: 10px 4px; border-radius: 9px; color: var(--muted); font-size: .9rem; text-align: center; }
 nav a:hover, nav a[aria-current] { background: #edf3ff; color: var(--blue); }
 nav a[aria-current] { font-weight: 800; }
-.progress { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin: 0 0 24px; gap: 6px; }
+.progress { list-style: none; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; padding: 0; margin: 0 0 24px; gap: 6px; }
 .progress li { padding-top: 8px; border-top: 3px solid var(--line); color: var(--muted); font-size: .875rem; }
 .progress li.done, .progress li[aria-current] { border-color: var(--blue); color: #1746a8; font-weight: 700; }
 #step-heading p { margin-top: 8px; }
@@ -63,19 +62,11 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-
 .result { text-align: center; padding: 14px 0 4px; }
 .result-amount { display: block; margin-bottom: 8px; color: var(--blue); }
 .controls { display: grid; gap: 8px; margin-top: 20px; }
-.signing-files { display: grid; gap: 12px; }
 .prepare-payment { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .prepare-payment label { display: grid; gap: 5px; font-weight: 700; }
 .prepare-payment .recipient-field { grid-column: 1 / -1; min-width: 0; }
 .prepare-payment input[name="recipient"] { font-family: ui-monospace, monospace; font-size: .875rem; font-weight: 400; }
-.prepare-payment input { min-width: 0; padding: 11px; border: 1px solid #aebed1; border-radius: 9px; font: inherit; }
-.file-links { display: grid; gap: 8px; min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 9px; padding: 12px; }
-.file-links summary { cursor: pointer; color: var(--blue); }
-.file-links details button { margin-top: 6px; width: 100%; }
-.file-links p { font-size: .9rem; }
-.file-links p:empty { display: none; }
-.signing-files label { display: grid; gap: 5px; font-weight: 700; }
-.signing-files input { width: 100%; font: inherit; font-size: .875rem; font-weight: 400; }
+.prepare-payment input:not([type="checkbox"]) { min-width: 0; padding: 11px; border: 1px solid #aebed1; border-radius: 9px; font: inherit; }
 .signed-txid { display: block; margin-top: 10px; }
 .broadcast-controls { display: grid; gap: 8px; }
 button, .primary, .close-result { display: block; cursor: pointer; padding: 11px 14px; border: 1px solid transparent; background: var(--blue); color: white; border-radius: 9px; font: inherit; font-weight: 700; text-align: center; }
@@ -86,3 +77,32 @@ button:disabled { background: #e8edf3; color: #53647a; cursor: default; }
 .history article { display: grid; gap: 6px; border-top: 1px solid var(--line); padding: 14px 0; }
 .history h2 { margin-bottom: 14px; }
 code { overflow-wrap: anywhere; }
+
+#deposit { display: grid; gap: 6px; }
+.deposit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#deposit-qr { display: block; max-width: 100%; height: auto; justify-self: center; margin-top: 6px; image-rendering: pixelated; }
+#wallet-status:empty, #linked-parties p:empty { display: none; }
+.history button { margin-bottom: 12px; }
+.history a { color: var(--blue); overflow-wrap: anywhere; }
+
+.signing-settings { margin-top: 14px; }
+.signing-settings summary { cursor: pointer; font-weight: 700; }
+.signing-settings[open] > p { margin: 10px 0; }
+#linked-parties { display: grid; gap: 10px; margin: 12px 0; }
+#linked-parties p, .signing-settings > p, #pair-status { font-size: .9rem; }
+.party-picker { grid-column: 1 / -1; min-width: 0; border: 0; margin: 0 0 6px; padding: 0; }
+.party-picker legend { font-weight: 700; padding: 0 0 6px; }
+.party-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.party-options label { position: relative; cursor: pointer; }
+.party-options input { position: absolute; right: 7px; top: 7px; margin: 0; accent-color: var(--blue); }
+.party-options span { border: 1px solid #aebed1; border-radius: 9px; padding: 10px; color: var(--muted); font-size: .82rem; }
+.party-options b { display: block; font-size: 1.15rem; color: #18263a; }
+.party-options input:checked + span { border-color: var(--blue); background: #edf3ff; color: var(--blue); }
+.party-options input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+.party-options input:disabled + span { opacity: .65; cursor: default; }
+#pair-status { margin-top: 8px; }
+.settings-link { color: var(--blue); font-size: .875rem; text-decoration: underline; text-underline-offset: 3px; }
+
+#wallet-manager select { width: 100%; padding: .6em; margin-bottom: .75em; font: inherit; }
+#create-status { color: var(--muted); overflow-wrap: anywhere; }
+#create-status:empty, #pair-status:empty, #step-heading p:empty { display: none; }

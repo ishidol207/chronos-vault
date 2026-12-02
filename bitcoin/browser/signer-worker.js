@@ -86,7 +86,7 @@ async function exchange(url, ticket, step, messages) {
   for (let attempt = 0; ; attempt++) {
     let response;
     try {
-      response = await fetch(url, { method: 'POST', credentials: 'omit', redirect: 'error',
+      response = await fetch(url, { method: 'POST', credentials: 'same-origin', redirect: 'error',
         headers: { Authorization: 'Bearer ' + ticket, 'Content-Type': 'application/json' }, body,
         cache: 'no-store', signal: AbortSignal.timeout(60000) });
       if (response.ok) return await response.json();
